@@ -24,7 +24,11 @@ interface PlatformSessionEvent {
   readonly session: PlatformSession | null
 }
 
-type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | { readonly type: 'shutdown-complete' } | {
+interface GatewayAuthExpiredEvent {
+  readonly type: 'gateway-auth-expired'
+}
+
+type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | GatewayAuthExpiredEvent | { readonly type: 'shutdown-complete' } | {
   readonly type: 'update-tasks'
   readonly requestId: number
   readonly active: boolean
@@ -56,6 +60,7 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
   const candidate = message as Record<string, unknown>
   switch (candidate.type) {
     case 'shutdown-complete':
+    case 'gateway-auth-expired':
       return true
     case 'ready':
       return typeof candidate.url === 'string'
@@ -186,6 +191,7 @@ export class DesktopHostProcess {
    *   `office-skills` resources fail Host startup.
    * @param packageManager - Bundled pnpm entry and Node launcher directory, scoped to package operations.
    * @param onPlatformSession - Private credential updates for embedded Platform views.
+   * @param onGatewayAuthExpired - Company gateway token rejected during an API call; open login again.
    */
   constructor(
     private readonly node: string,
@@ -198,6 +204,7 @@ export class DesktopHostProcess {
     private readonly packageManager?: { readonly pnpm: string; readonly nodeBin: string },
 
     private readonly onPlatformSession?: (session: PlatformSession | null) => void,
+    private readonly onGatewayAuthExpired?: () => void,
   ) {}
 
   /**
@@ -238,6 +245,7 @@ export class DesktopHostProcess {
       }
       if (message.type === 'ready') this.readyResolve({ url: message.url, injections: message.injections })
       else if (message.type === 'platform-session') this.onPlatformSession?.(message.session)
+      else if (message.type === 'gateway-auth-expired') this.onGatewayAuthExpired?.()
       else if (message.type === 'shutdown-complete') {
         if (this.stopping) this.shutdownCompleted = true
         else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))

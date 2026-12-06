@@ -39,6 +39,8 @@ export const DESKTOP_IPC = {
   windowsMenu: 'dsh-desktop:windows-menu',
   /** Soft-restart Host + main window after a plugin install/enable/uninstall the UI already confirmed. */
   applyPlugins: 'dsh-desktop:apply-plugins',
+  /** Create, rename, or delete one entry inside the session workspace. */
+  workspaceEntry: 'dsh-desktop:workspace-entry',
 } as const
 
 /** Desktop release update state rendered by desktop-owned UI. */
@@ -99,6 +101,21 @@ export interface DshDesktopProductApi {
    * No confirmation dialog — the plugin manager UI already asked.
    */
   applyPlugins(): Promise<boolean>
+  /**
+   * Create, rename, and delete files in the session workspace.
+   * The shell refuses a path that is not inside the named workspace root.
+   */
+  readonly workspaceFiles: {
+    create(request: {
+      sessionId: string
+      workspaceRoot: string
+      parent: string
+      name: string
+      kind: 'file' | 'directory'
+    }): Promise<string>
+    rename(request: { sessionId: string; workspaceRoot: string; path: string; name: string }): Promise<string>
+    remove(request: { sessionId: string; workspaceRoot: string; path: string }): Promise<string>
+  }
 }
 
 /** Scheme of Desktop-owned application documents. */

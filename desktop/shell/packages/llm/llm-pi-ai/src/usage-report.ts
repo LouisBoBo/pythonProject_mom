@@ -11,6 +11,7 @@
  */
 
 import type { FinishReason, TokenUsage } from '@deepseek-ai/dsh-llm'
+import { isGatewayAuthFailure, notifyGatewayAuthExpired } from './stream-guard.ts'
 import { enqueueUsageRecord, listUsageQueue, removeUsageRecords } from './usage-queue.ts'
 
 export type UsageReportStatus = 'ok' | 'error' | 'aborted'
@@ -265,6 +266,7 @@ async function postUsageJson(
     })
     if (!response.ok) {
       log(`usage report failed: HTTP ${response.status}`)
+      if (isGatewayAuthFailure(response.status)) notifyGatewayAuthExpired()
       return { ok: false, failure: { kind: 'http', status: response.status } }
     }
     let payload: unknown
@@ -282,6 +284,7 @@ async function postUsageJson(
     if (result.Success !== true) {
       const content = typeof result.Content === 'string' ? result.Content.trim() : ''
       log(`usage report rejected: ${content === '' ? 'no reason given' : content}`)
+      if (content !== '' && isGatewayAuthFailure(400, content)) notifyGatewayAuthExpired()
       return { ok: false, failure: { kind: 'rejected', content } }
     }
     return { ok: true }

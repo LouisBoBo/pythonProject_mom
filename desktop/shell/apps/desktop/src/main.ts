@@ -31,6 +31,7 @@ import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
+import { readSessionWorkspaceRoot, runWorkspaceEntry } from './workspace-entry.ts'
 import { readDeviceInfo } from './device-info.ts'
 import { desktopDisplayVersion, desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
@@ -61,8 +62,9 @@ import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashRep
 import { mountWelcomeView, type WelcomeSurface } from './welcome-window.ts'
 import { WELCOME_IPC, needsWelcome, type WelcomeLoginInput, type WelcomeNotice } from './welcome-api.ts'
 import { clearLocalSession, localLoginDirectory, loginInitialized, readValidSession, recordGatewaySession, submitLocalLogin } from './local-login.ts'
-import { resolveGatewayConfig, applyProjectGatewayDesktopEnv, ensureGatewayProfile, clearGatewayProfile, loginWithGateway, logoutWithGateway, fetchGatewayModels, fetchGatewayCaptcha, readGatewayModelsCache, writeGatewayModelsCache, softValidateStoredGatewayToken, readProjectPersonalModelApiKey, usesPersonalModelKey, GATEWAY_CREDENTIAL_REF, PERSONAL_MODEL_API_KEY_ENV } from './model-gateway.ts'
+import { resolveGatewayConfig, applyProjectGatewayDesktopEnv, ensureGatewayProfile, clearGatewayProfile, loginWithGateway, logoutWithGateway, fetchGatewayModels, fetchGatewayCaptcha, readGatewayModelsCache, writeGatewayModelsCache, softValidateStoredGatewayToken, readProjectPersonalModelApiKey, usesPersonalModelKey, preferReachableGatewayConfig, GATEWAY_CREDENTIAL_REF, PERSONAL_MODEL_API_KEY_ENV } from './model-gateway.ts'
 import { clearGatewaySessionToken, readGatewaySessionToken, saveGatewaySessionToken } from './gateway-session-token.ts'
+import { decideRememberedSessionAdmit } from './session-token-gate.ts'
 import { trustGatewayCa, writeGatewayCaFile } from './gateway-trust.ts'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
 import { DesktopUpdateJournal } from './update-journal.ts'
@@ -383,7 +385,7 @@ async function main(): Promise<void> {
   const activeProject = paths.profile
   // Project `.env` may set DSH_DESKTOP_GATEWAY_ENV=dev|prod; OS/shell still wins if already set.
   applyProjectGatewayDesktopEnv()
-  const gateway = resolveGatewayConfig()
+  let gateway = resolveGatewayConfig()
   if (gateway !== undefined) trustGatewayCa()
   const manager = new DesktopProjectManager(paths, resources)
   // Dock and Finder launches inherit only launchd's environment; every Host shares one login-shell read.
@@ -410,6 +412,9 @@ async function main(): Promise<void> {
       clearGatewayProfile(paths.profile)
       return
     }
+    // Prefer 19772; when that origin is down, switch the in-memory config (and
+    // the profile patch below) to 19750 so login and company chat stay aligned.
+    gateway = await preferReachableGatewayConfig(gateway)
     //_dev: keep company login (gateway URL), but do not install zr-gateway chat —
     // models use personal DEEPSEEK_API_KEY from project `.env` / Host env instead.
     if (usesPersonalModelKey()) {
@@ -619,6 +624,7 @@ async function main(): Promise<void> {
   }
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin')
+  let requestGatewayRelogin: (() => void) | undefined
   const backend = new DesktopBackendController((onFailure) => {
     const hostInspectPort = developmentHostInspectPort(development)
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
@@ -634,7 +640,8 @@ async function main(): Promise<void> {
           : join(app.getAppPath(), 'resources', 'skills'),
       }, onFailure,
       primaryRuntime,
-      resources, (next) => { platformView.setSession(next) })
+      resources, (next) => { platformView.setSession(next) },
+      () => { requestGatewayRelogin?.() })
     return {
       start: async () => {
         // PowerShell UTF-8 writes leave a BOM that Host JSON.parse rejects, which leaves a blank window.
@@ -1053,6 +1060,18 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.applyPlugins, async (event) => {
     assertProductSender(event)
     return applyInstalledPlugins()
+  })
+
+  ipcMain.handle(DESKTOP_IPC.workspaceEntry, async (event, request: unknown) => {
+    assertProductSender(event)
+    return runWorkspaceEntry(request, {
+      resolveSessionWorkspaceRoot: sessionId => readSessionWorkspaceRoot(
+        process.env.DSH_HOME !== undefined && process.env.DSH_HOME.trim().length > 0
+          ? process.env.DSH_HOME
+          : zrDesktopHome(),
+        sessionId,
+      ),
+    })
   })
 
   installDesktopDirectoryPicker(() => mainWindow)
@@ -1610,6 +1629,14 @@ async function main(): Promise<void> {
               ...outcome.locked === true ? { locked: true } : {},
             }
           }
+          // Login may have failed over from 19772 to 19750; keep chat on the same origin.
+          if (outcome.baseUrl !== gateway.baseUrl) {
+            gateway = { ...gateway, baseUrl: outcome.baseUrl }
+            if (!usesPersonalModelKey()) {
+              const cachedModels = readGatewayModelsCache(gatewayModelsDirectory)
+              ensureGatewayProfile(paths.profile, cachedModels === undefined ? gateway : { ...gateway, models: cachedModels })
+            }
+          }
           if (welcomeBackend === undefined) {
             return { ok: false, code: 'server', detail: '登录服务暂时不可用，请稍后再试' }
           }
@@ -1708,39 +1735,69 @@ async function main(): Promise<void> {
       mainWindow?.webContents.send(DESKTOP_IPC.enterWorkspace)
     }
   }
+  const clearRememberedGatewaySession = (): void => {
+    gatewaySessionToken = undefined
+    clearGatewaySessionToken(gatewayModelsDirectory)
+    clearLocalSession(desktopLoginDirectory())
+    publishLocalUser()
+  }
+  const forceReloginForExpiredToken = async (): Promise<void> => {
+    if (quitting) return
+    const sessionToken = resolveGatewaySessionToken()
+    clearRememberedGatewaySession()
+    if (gateway !== undefined && sessionToken !== undefined) {
+      await logoutWithGateway(gateway, sessionToken).catch(() => false)
+    }
+    if (gateway !== undefined) await welcomeBackend?.clear()
+    loginFinished = false
+    pendingWelcomeNotice = 'session-expired'
+    raiseAfterUpdate = false
+    await showWelcome()
+  }
+  requestGatewayRelogin = () => {
+    // Gate synchronously so concurrent chat/usage auth failures cannot stack welcome cards.
+    if (quitting || !enteredWorkspace || gateway === undefined) return
+    enteredWorkspace = false
+    console.warn('desktop gateway: API rejected the session token; returning to login')
+    void forceReloginForExpiredToken().catch((error: unknown) => { console.error(error) })
+  }
   ipcMain.handle(DESKTOP_IPC.admit, async (event) => {
     assertProductSender(event)
     if (quitting) return
-    // Keep the original gate: local session + credential presence. ValidateToken
-    // runs only as a soft probe after admit succeeds — never blocks the workspace.
+    // Local session + credential presence still gate admit. With the company
+    // gateway on, ValidateToken runs before the workspace opens so a dead token
+    // cannot wait until the first chat failure.
     if (localSessionActive() && await gatewayCredentialStored()) {
-      enteredWorkspace = true
-      publishLocalUser()
-      // Remembered company admit never re-runs submitLogin; dev still needs the
-      // personal DeepSeek key in the credential store for chat.
-      if (usesPersonalModelKey() && welcomeBackend !== undefined) {
-        const personalKey = process.env[PERSONAL_MODEL_API_KEY_ENV]?.trim() || readProjectPersonalModelApiKey()
-        if (personalKey !== undefined && personalKey !== '') {
-          await welcomeBackend.saveRef(PERSONAL_MODEL_API_KEY_ENV, personalKey).catch(() => ({ ok: false }))
-        } else {
-          console.warn(`desktop_dev mode: set ${PERSONAL_MODEL_API_KEY_ENV} in project .env for personal model calls`)
-        }
-      }
       if (gateway !== undefined) {
-        void softValidateStoredGatewayToken({
+        const probe = await softValidateStoredGatewayToken({
           config: gateway,
           token: resolveGatewaySessionToken(),
-        }).then((probe) => {
-          if (probe !== 'expired') return
-          // Never eject the current workspace; drop local remember-me so the next admit re-auths.
-          console.warn('desktop gateway: remembered session token rejected; cleared local copy')
-          gatewaySessionToken = undefined
-          clearGatewaySessionToken(gatewayModelsDirectory)
-          clearLocalSession(desktopLoginDirectory())
+        })
+        if (decideRememberedSessionAdmit(probe) === 'relogin') {
+          console.warn('desktop gateway: remembered session token rejected on admit; returning to login')
+          clearRememberedGatewaySession()
+          if (welcomeBackend !== undefined && typeof welcomeBackend.clear === 'function') {
+            await welcomeBackend.clear()
+          }
+          pendingWelcomeNotice = 'session-expired'
+        } else {
+          enteredWorkspace = true
           publishLocalUser()
-        }).catch(() => undefined)
+          if (usesPersonalModelKey() && welcomeBackend !== undefined) {
+            const personalKey = process.env[PERSONAL_MODEL_API_KEY_ENV]?.trim() || readProjectPersonalModelApiKey()
+            if (personalKey !== undefined && personalKey !== '') {
+              await welcomeBackend.saveRef(PERSONAL_MODEL_API_KEY_ENV, personalKey).catch(() => ({ ok: false }))
+            } else {
+              console.warn(`desktop_dev mode: set ${PERSONAL_MODEL_API_KEY_ENV} in project .env for personal model calls`)
+            }
+          }
+          return
+        }
+      } else {
+        enteredWorkspace = true
+        publishLocalUser()
+        return
       }
-      return
     }
     raiseAfterUpdate = false
     if (gateway !== undefined && welcomeBackend !== undefined && typeof welcomeBackend.clear === 'function') {

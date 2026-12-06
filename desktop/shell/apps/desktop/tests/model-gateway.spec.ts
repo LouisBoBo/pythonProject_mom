@@ -25,6 +25,11 @@ import {
   readDotEnvValue,
   readGatewayDesktopEnvFromDotEnv,
   readProjectPersonalModelApiKey,
+  DEFAULT_GATEWAY_BASE_URL,
+  FALLBACK_GATEWAY_BASE_URL,
+  deploymentGatewayFallback,
+  preferReachableGatewayConfig,
+  probeGatewayOrigin,
   resolveGatewayConfig,
   resolveGatewayDesktopEnv,
   stripGatewayPatchBlock,
@@ -126,6 +131,60 @@ it('stays off without a URL and reads the environment first', () => {
 
 it('falls back to the company server when no URL is configured', () => {
   expect(resolveGatewayConfig({})).toMatchObject({ baseUrl: 'http://113.90.149.166:19772' })
+  expect(DEFAULT_GATEWAY_BASE_URL).toBe('http://113.90.149.166:19772')
+  expect(FALLBACK_GATEWAY_BASE_URL).toBe('http://113.90.149.166:19750')
+})
+
+it('names the alternate company port only for the default origin', () => {
+  expect(deploymentGatewayFallback('http://113.90.149.166:19772')).toBe('http://113.90.149.166:19750')
+  expect(deploymentGatewayFallback('http://113.90.149.166:19750')).toBeUndefined()
+  expect(deploymentGatewayFallback('http://localhost:9000')).toBeUndefined()
+  expect(parseGatewayBaseUrl('http://113.90.149.166:19750')).toBe('http://113.90.149.166:19750')
+})
+
+it('probes the company origin and switches to 19750 when 19772 is unreachable', async () => {
+  const calls: string[] = []
+  const fetchImpl: GatewayFetch = async (url) => {
+    calls.push(url)
+    if (url.startsWith('http://113.90.149.166:19772')) throw new Error('connect timeout')
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({}) }
+  }
+  expect(await probeGatewayOrigin('http://113.90.149.166:19772', { fetch: fetchImpl, timeoutMs: 50 })).toBe(false)
+  expect(await probeGatewayOrigin('http://113.90.149.166:19750', { fetch: fetchImpl, timeoutMs: 50 })).toBe(true)
+  const primary = resolveGatewayConfig({})!
+  const chosen = await preferReachableGatewayConfig(primary, { fetch: fetchImpl, timeoutMs: 50 })
+  expect(chosen.baseUrl).toBe('http://113.90.149.166:19750')
+  expect(calls.some(url => url.startsWith('http://113.90.149.166:19772'))).toBe(true)
+  expect(calls.some(url => url.startsWith('http://113.90.149.166:19750'))).toBe(true)
+})
+
+it('keeps an explicit ZR_MODEL_GATEWAY_URL even when the default alternate exists', async () => {
+  const fetchImpl: GatewayFetch = async () => { throw new Error('offline') }
+  const config = resolveGatewayConfig({ ZR_MODEL_GATEWAY_URL: 'http://localhost:9000' })!
+  expect(await preferReachableGatewayConfig(config, { fetch: fetchImpl, timeoutMs: 50 })).toEqual(config)
+})
+
+it('retries login on the alternate company port after a transport failure', async () => {
+  const calls: string[] = []
+  const fetchImpl: GatewayFetch = async (url, init) => {
+    calls.push(url)
+    if (url.includes(':19772/')) throw new Error('connect timeout')
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: (name) => name.toLowerCase() === 'token' ? 'tok-19750' : (name.toLowerCase() === 'tokenexpires' ? '2099-01-01T00:00:00.0000000Z' : null) },
+      json: async () => ({ data: { Success: true, Content: '', Datas: { CUSER_NAME: 'admin', CUSER_REALNAME: 'Admin' } } }),
+    }
+  }
+  const outcome = await loginWithGateway(
+    { baseUrl: 'http://113.90.149.166:19772', models: GATEWAY_MODELS },
+    { username: 'admin', password: 'secret12', enterpriseKey: '' },
+    { fetch: fetchImpl, timeoutMs: 50 },
+  )
+  expect(outcome).toMatchObject({ ok: true, token: 'tok-19750', username: 'admin' })
+  if (outcome.ok) expect(outcome.baseUrl).toBe('http://113.90.149.166:19750')
+  expect(calls.some(url => url.includes(':19772/'))).toBe(true)
+  expect(calls.some(url => url.includes(':19750/'))).toBe(true)
 })
 
 it('treats only DSH_DESKTOP_GATEWAY_ENV=dev as personal-model mode', () => {
@@ -364,6 +423,7 @@ it('posts the transformed password to UserLogin and reads the token from headers
     username: 'louis',
     displayName: '路易',
     enterpriseKey: 'jxzr',
+    baseUrl: 'https://gateway.example',
   })
   expect(calls).toHaveLength(1)
   const [call] = calls

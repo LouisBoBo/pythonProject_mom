@@ -57,6 +57,11 @@ function createProductApi(): DshDesktopProductApi {
     },
     appVersion: () => ipcRenderer.invoke(DESKTOP_IPC.appVersion) as Promise<string>,
     applyPlugins: () => ipcRenderer.invoke(DESKTOP_IPC.applyPlugins) as Promise<boolean>,
+    workspaceFiles: {
+      create: request => ipcRenderer.invoke(DESKTOP_IPC.workspaceEntry, { ...request, action: 'create' }) as Promise<string>,
+      rename: request => ipcRenderer.invoke(DESKTOP_IPC.workspaceEntry, { ...request, action: 'rename' }) as Promise<string>,
+      remove: request => ipcRenderer.invoke(DESKTOP_IPC.workspaceEntry, { ...request, action: 'delete' }) as Promise<string>,
+    },
   }
 }
 

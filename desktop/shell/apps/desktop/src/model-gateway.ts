@@ -20,6 +20,13 @@ import { SESSION_TTL_MS } from './local-login.ts'
 export const DEFAULT_GATEWAY_BASE_URL = 'http://113.90.149.166:19772'
 
 /**
+ * Alternate company gateway origin used when {@link DEFAULT_GATEWAY_BASE_URL} does not answer.
+ * Same host, previous production port. Only selected automatically for the default origin —
+ * an explicit `ZR_MODEL_GATEWAY_URL` is never rewritten.
+ */
+export const FALLBACK_GATEWAY_BASE_URL = 'http://113.90.149.166:19750'
+
+/**
  * Desktop mode switch (`DSH_DESKTOP_GATEWAY_ENV` in project `.env` or the process env).
  *
  * - unset / `prod` (default): company UserLogin + company model gateway (unchanged).
@@ -104,6 +111,8 @@ export type GatewayLoginOutcome =
       readonly username: string
       readonly displayName: string
       readonly enterpriseKey: string
+      /** Origin that accepted the login (may be the alternate port after failover). */
+      readonly baseUrl: string
     }
   | {
       readonly ok: false
@@ -197,12 +206,70 @@ function redactUrl(raw: string): string {
 
 function allowsPlainHttp(hostname: string): boolean {
   if (isLoopbackHost(hostname)) return true
+  for (const candidate of [DEFAULT_GATEWAY_BASE_URL, FALLBACK_GATEWAY_BASE_URL]) {
+    try {
+      const deployment = new URL(candidate)
+      if (deployment.protocol === 'http:' && deployment.hostname === hostname) return true
+    } catch {
+      // ignore malformed build constants
+    }
+  }
+  return false
+}
+
+/**
+ * Alternate origin for the built-in company gateway when the default port is down.
+ * @param baseUrl - currently selected origin.
+ * @returns the fallback origin, or undefined when this URL is not the default (no auto-switch).
+ */
+export function deploymentGatewayFallback(baseUrl: string): string | undefined {
+  const primary = parseGatewayBaseUrl(DEFAULT_GATEWAY_BASE_URL)
+  const alternate = parseGatewayBaseUrl(FALLBACK_GATEWAY_BASE_URL)
+  if (primary === undefined || alternate === undefined) return undefined
+  if (baseUrl !== primary) return undefined
+  return alternate
+}
+
+const GATEWAY_PROBE_TIMEOUT_MS = 3_000
+
+/**
+ * Cheap reachability check against a gateway origin.
+ * Any HTTP answer counts as reachable; only transport failures fail the probe.
+ */
+export async function probeGatewayOrigin(
+  baseUrl: string,
+  options: { fetch?: GatewayFetch; timeoutMs?: number } = {},
+): Promise<boolean> {
+  const fetchImpl = options.fetch ?? ((url, init) => fetch(url, init))
+  const url = `${baseUrl.replace(/\/$/u, '')}/`
   try {
-    const deployment = new URL(DEFAULT_GATEWAY_BASE_URL)
-    return deployment.protocol === 'http:' && deployment.hostname === hostname
+    await fetchImpl(url, {
+      method: 'GET',
+      headers: { accept: '*/*' },
+      signal: AbortSignal.timeout(options.timeoutMs ?? GATEWAY_PROBE_TIMEOUT_MS),
+    })
+    return true
   } catch {
     return false
   }
+}
+
+/**
+ * Keep the resolved gateway, or move to {@link FALLBACK_GATEWAY_BASE_URL} when the default
+ * origin does not answer. Explicit `ZR_MODEL_GATEWAY_URL` values are left unchanged.
+ */
+export async function preferReachableGatewayConfig(
+  config: GatewayConfig,
+  options: { fetch?: GatewayFetch; timeoutMs?: number } = {},
+): Promise<GatewayConfig> {
+  const alternate = deploymentGatewayFallback(config.baseUrl)
+  if (alternate === undefined) return config
+  if (await probeGatewayOrigin(config.baseUrl, options)) return config
+  if (await probeGatewayOrigin(alternate, options)) {
+    console.warn(`desktop model gateway: ${config.baseUrl} unreachable; using ${alternate}`)
+    return { ...config, baseUrl: alternate }
+  }
+  return config
 }
 
 function isLoopbackHost(hostname: string): boolean {
@@ -571,6 +638,21 @@ export async function loginWithGateway(
   const password = input.password
   if (username === '' || password === '') return { ok: false, code: 'empty', detail: '请输入账号和密码' }
   if (password.length > 256) return { ok: false, code: 'invalid', detail: '用户名或密码错误' }
+  const first = await loginWithGatewayOnce(config, username, password, input, options)
+  if (first.ok || first.code !== 'unreachable') return first
+  const alternate = deploymentGatewayFallback(config.baseUrl)
+  if (alternate === undefined) return first
+  console.warn(`desktop model gateway login: retrying on ${alternate}`)
+  return loginWithGatewayOnce({ ...config, baseUrl: alternate }, username, password, input, options)
+}
+
+async function loginWithGatewayOnce(
+  config: GatewayConfig,
+  username: string,
+  password: string,
+  input: GatewayLoginInput,
+  options: { fetch?: GatewayFetch; now?: number; timeoutMs?: number; traceDirectory?: string },
+): Promise<GatewayLoginOutcome> {
   const now = options.now ?? Date.now()
   const fetchImpl = options.fetch ?? defaultFetch
   const body: Record<string, string> = {
@@ -660,6 +742,7 @@ export async function loginWithGateway(
     username: name,
     displayName,
     enterpriseKey: normalizeEnterpriseKey(input.enterpriseKey),
+    baseUrl: config.baseUrl,
   }
 }
 
@@ -742,8 +825,11 @@ export type SoftGatewayTokenProbe = 'valid' | 'expired' | 'skipped'
 
 /**
  * Best-effort ValidateToken for a remembered session.
- * Callers must not use `expired` to block workspace admit — only to drop a
- * local copy that the gateway has already rejected.
+ * `expired` means the gateway rejected the token: admit clears the local
+ * remember-me copy and returns the user to the login card. In-session expiry is
+ * handled when an API call is rejected, not by a timer.
+ * Transport failures stay non-expired so a temporary outage does not bounce a
+ * signed-in user.
  * @param options - gateway config, optional token, and validate override for tests.
  */
 export async function softValidateStoredGatewayToken(options: {
