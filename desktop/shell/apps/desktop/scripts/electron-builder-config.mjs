@@ -33,6 +33,7 @@ import {
   verifyMacOSAppUpdateConfig,
   writeMacOSAppUpdateConfig,
 } from './macos-app-update-config.mjs'
+import { desktopArtifactNameTemplate, resolvePackagingTenantId } from './desktop-artifact-name.mjs'
 
 /** Company market bridge shipped beside the app, when this checkout is linked to the product repo. */
 function companyMarketBridge() {
@@ -123,9 +124,10 @@ export function createElectronBuilderConfig(
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
     },
-    productName: '江西中软工作助手',
-    // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-    artifactName: `zr-dsh-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+    productName: env.DSH_DESKTOP_PRODUCT_NAME?.trim() || '江西中软工作助手',
+    // Tenant id sits before the version so packages and feeds cannot cross tenants.
+    // Unsigned builds also carry their own suffix so a shared file can never pass for a release artifact.
+    artifactName: desktopArtifactNameTemplate(resolvePackagingTenantId(env), output.suffix),
     directories: { output: output.directory },
     asar: true,
     electronDist: buildPaths.electron,

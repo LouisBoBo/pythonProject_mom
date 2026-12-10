@@ -36,10 +36,10 @@ it('creates the first administrator and keeps the password out of the store', ()
   expect(submitLocalLogin(root, { username: '1bad', password: 'long-enough', enterpriseKey: 'jxzr' }, now)).toMatchObject({
     ok: false, code: 'invalid_username',
   })
-  expect(submitLocalLogin(root, { username: ' Admin ', password: 'correct-password', enterpriseKey: 'qhzr' }, now)).toEqual({ ok: true })
+  expect(submitLocalLogin(root, { username: ' Admin ', password: 'correct-password', enterpriseKey: 'nope' }, now)).toEqual({ ok: true })
   expect(loginInitialized(root)).toBe(true)
   expect(readValidSession(root, now)).toMatchObject({
-    username: 'admin', displayName: 'admin', enterpriseKey: 'qhzr',
+    username: 'admin', displayName: 'admin', enterpriseKey: 'jxzr',
   })
   expect(readFileSync(join(root, 'users.json'), 'utf8')).not.toContain('correct-password')
 })
@@ -47,7 +47,7 @@ it('creates the first administrator and keeps the password out of the store', ()
 it('rejects a wrong password and accepts the stored one on the next submit', () => {
   const root = directory()
   expect(submitLocalLogin(root, { username: 'admin', password: 'correct-password', enterpriseKey: 'jxzr' }, now).ok).toBe(true)
-  expect(submitLocalLogin(root, { username: 'ADMIN', password: 'other-password', enterpriseKey: 'jsry' }, now)).toEqual({
+  expect(submitLocalLogin(root, { username: 'ADMIN', password: 'other-password', enterpriseKey: 'jxzr' }, now)).toEqual({
     ok: false, code: 'invalid', detail: '用户名或密码错误',
   })
   expect(submitLocalLogin(root, { username: 'missing', password: 'correct-password', enterpriseKey: 'jxzr' }, now).ok).toBe(false)

@@ -12,10 +12,15 @@ import { spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  resolveMomUpdateRemoteDir,
+  resolvePackagingTenantId,
+} from './shell/apps/desktop/scripts/desktop-artifact-name.mjs'
+import { TENANTS } from './shell/apps/desktop/src/tenants/catalog.shared.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const DEFAULT_FEED_BASE = 'https://175.178.238.31:8443/dsh-mom-desktop/'
-const DEFAULT_REMOTE_DIR = '/www/wwwroot/dsh-mom-desktop'
+const DEFAULT_FEED_BASE = TENANTS.jxzr.updateFeedBase
+const DEFAULT_REMOTE_DIR = resolveMomUpdateRemoteDir('jxzr', undefined)
 const ENV_FILE = join(HERE, 'update-upload.env')
 const DEFAULT_KEEP = 2
 const DEFAULT_MIN_BYTES = 50 * 1024 * 1024
@@ -32,9 +37,16 @@ function die(message) {
   process.exit(1)
 }
 
+/** Feed URL keys that update-upload.env still hardcodes to the legacy jxzr path. */
+const LEGACY_FEED_ENV_KEYS = Object.freeze([
+  'ZR_MOM_UPDATE_FEED_BASE',
+  'WORKBUDDY_UPDATE_FEED_BASE',
+])
+
 /** Minimal KEY=VALUE reader; existing process values win. */
 function loadEnvFile(path) {
   if (!existsSync(path)) return
+  const hadFeed = Object.fromEntries(LEGACY_FEED_ENV_KEYS.map(key => [key, process.env[key] !== undefined]))
   for (const raw of readFileSync(path, 'utf8').replace(/^\uFEFF/u, '').split(/\r?\n/u)) {
     const line = raw.trim()
     if (line === '' || line.startsWith('#') || !line.includes('=')) continue
@@ -42,6 +54,14 @@ function loadEnvFile(path) {
     const key = line.slice(0, index).trim()
     const value = line.slice(index + 1).trim().replace(/^(['"])(.*)\1$/u, '$2')
     if (key !== '' && process.env[key] === undefined) process.env[key] = value
+  }
+  // Do not let the legacy jxzr feed URL in update-upload.env steer szzr/jxdt
+  // publishes (remote dir is already tenant-scoped). Explicit process exports stay.
+  const tenantId = resolvePackagingTenantId(process.env)
+  if (tenantId !== 'jxzr') {
+    for (const key of LEGACY_FEED_ENV_KEYS) {
+      if (!hadFeed[key]) delete process.env[key]
+    }
   }
 }
 
@@ -53,8 +73,10 @@ function parseArgs(argv) {
     out: join(HERE, '..', 'dist'),
     notes: process.env.ZR_MOM_UPDATE_NOTES || process.env.WORKBUDDY_UPDATE_NOTES || '详见发版说明。',
     skipUpload: false,
-    feedBase: process.env.ZR_MOM_UPDATE_FEED_BASE || process.env.WORKBUDDY_UPDATE_FEED_BASE || DEFAULT_FEED_BASE,
-    remoteDir: process.env.WORKBUDDY_DESKTOP_REMOTE_DIR || DEFAULT_REMOTE_DIR,
+    feedBase: process.env.ZR_MOM_UPDATE_FEED_BASE || process.env.WORKBUDDY_UPDATE_FEED_BASE || '',
+    // Prefer ZR_MOM_UPDATE_REMOTE_DIR. Legacy WORKBUDDY_DESKTOP_REMOTE_DIR only
+    // applies to jxzr so szzr/jxdt cannot be forced into the shared jxzr folder.
+    remoteDir: process.env.ZR_MOM_UPDATE_REMOTE_DIR || '',
     keep: Number(process.env.WORKBUDDY_DESKTOP_KEEP || DEFAULT_KEEP),
   }
   for (let index = 0; index < argv.length; index += 1) {
@@ -224,17 +246,28 @@ async function main() {
   const port = Number(process.env.WORKBUDDY_DESKTOP_PORT || 22)
   const keepValue = Math.trunc(options.keep)
   const keep = Number.isFinite(keepValue) ? Math.max(1, keepValue) : DEFAULT_KEEP
-  const remote = validateRemoteDir(options.remoteDir)
+  const tenantId = resolvePackagingTenantId(process.env)
+  const feedBase = (options.feedBase.trim() || TENANTS[tenantId].updateFeedBase || DEFAULT_FEED_BASE)
+  const legacyRemote = tenantId === 'jxzr'
+    ? (process.env.WORKBUDDY_DESKTOP_REMOTE_DIR || '')
+    : ''
+  const remote = validateRemoteDir(
+    resolveMomUpdateRemoteDir(
+      tenantId,
+      options.remoteDir.trim() || legacyRemote.trim() || undefined,
+    ) || DEFAULT_REMOTE_DIR,
+  )
   const sshArgs = [...sshOptions(key, port), `${user}@${host}`]
   const scpArgs = [...scpOptions(key, port)]
 
+  log(`tenant: ${tenantId}`)
   run('ssh', [...sshArgs, `mkdir -p '${remote}'`], '创建远端目录')
   log(capture('ssh', [...sshArgs, `df -h '${remote}' | tail -n 1`], '读取远端磁盘').trim())
   upload(scpArgs, artifact, `${user}@${host}:${remote}/${file}`, '上传安装包')
   upload(scpArgs, feedPath, `${user}@${host}:${remote}/latest-${options.platform}.json`, '上传更新清单')
   prune(remote, options.platform, keep, sshArgs)
-  await probe(options.feedBase, options.platform, sshArgs)
-  log(`已发布 ${file}（${payload.version}）到 ${options.feedBase}`)
+  await probe(feedBase, options.platform, sshArgs)
+  log(`已发布 ${file}（${payload.version}）到 ${feedBase}`)
 }
 
 main().catch((error) => {

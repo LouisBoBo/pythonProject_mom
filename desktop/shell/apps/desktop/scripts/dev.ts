@@ -91,7 +91,16 @@ async function launchElectron(): Promise<void> {
   ], APP_ROOT, environment)
 }
 
+function bakeActiveTenant(): void {
+  const script = join(APP_ROOT, 'scripts', 'apply-tenant.mjs')
+  if (!existsSync(script)) return
+  // Rewrites active.generated.ts from DSH_DESKTOP_TENANT or the repo .env before tsc.
+  // --skip-build leaves the already compiled bundle on the previous tenant.
+  execFileSync(process.execPath, [script], { stdio: 'inherit', windowsHide: true })
+}
+
 async function main(): Promise<void> {
+  bakeActiveTenant()
   const { values } = parseArgs({ options: { 'skip-build': { type: 'boolean', default: false } } })
   if (!values['skip-build']) {
     await runPackageScript('build:artifacts', REPOSITORY_ROOT)

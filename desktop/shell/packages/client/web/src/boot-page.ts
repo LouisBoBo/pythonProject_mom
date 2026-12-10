@@ -29,12 +29,14 @@ export class BootPage {
   /**
    * Build and attach the boot page.
    * @param container - Application mount point.
+   * @param wordmark - Product title. A startup `[data-dsh-boot-word]` already painted by the shell wins; otherwise this argument.
    */
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, wordmark = '江西中软工作助手') {
     this.root = div(css.boot)
     this.root.dataset.dshBoot = ''
     this.card = div(css.card)
-    this.wordmark = div(css.wordmark, '江西中软工作助手')
+    const painted = container.querySelector(':scope > [data-dsh-boot] [data-dsh-boot-word]')?.textContent?.trim()
+    this.wordmark = div(css.wordmark, painted || wordmark)
     this.spinner = div(css.spinner)
     this.spinner.dataset.dshBootSpinner = ''
     this.hint = div(css.hint, '正在启动…')

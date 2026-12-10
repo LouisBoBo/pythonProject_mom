@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent } from '@testing-library/react'
 import { zh } from '../src/client/locales.ts'
-import { bindWorkspaceFileManager, workspaceEntryName } from '../src/client/manage.ts'
-import type { WorkspaceFileManager } from '../src/client/manage.ts'
+import { bindWorkspaceFileManager, workspaceEntryName } from '../src/client/manage-bridge.ts'
+import type { WorkspaceFileManager } from '../src/client/manage-bridge.ts'
 import { mountBody, ROOT, SESSION } from './mount.client.tsx'
 
 afterEach(() => {

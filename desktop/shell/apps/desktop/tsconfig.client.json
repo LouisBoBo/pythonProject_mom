@@ -8,7 +8,10 @@
     "src/client",
     "src/welcome-api.ts",
     "src/login-enterprises.ts",
-    "src/locale.ts"
+    "src/locale.ts",
+    "src/tenants/active.ts",
+    "src/tenants/active.generated.ts",
+    "src/tenants/types.ts"
   ],
   "references": [
     {

@@ -21,7 +21,7 @@ import { createList, createWatch, filesFace } from './face.ts'
 import { FilesBody } from './FilesBody.tsx'
 import { FilesTitle } from './FilesTitle.tsx'
 import { en, zh } from './locales.ts'
-import { bindWorkspaceFileManager, desktopWorkspaceFileManager } from './manage.ts'
+import { bindWorkspaceFileManager, desktopWorkspaceFileManager } from './manage-bridge.ts'
 import {
   bindWorkspaceFileMention, deliverWorkspaceFileMention, installWorkspaceFileMentionDrop, shellForMention,
 } from './mention.ts'

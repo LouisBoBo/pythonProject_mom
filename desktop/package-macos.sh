@@ -9,6 +9,19 @@ RepoRoot="$(cd "$DesktopRoot/.." && pwd)"
 BuildRoot="${DSH_BUILD_ROOT:-$HOME/dsh-src}"
 export DSH_BUILD_ROOT="$BuildRoot"
 
+# First argument may select the tenant. A blank value lets apply-tenant read
+# DSH_DESKTOP_TENANT, then the repo .env, then default jxzr.
+Tenant="${DSH_DESKTOP_TENANT:-}"
+if [[ "${1:-}" == --tenant=* ]]; then
+  Tenant="${1#--tenant=}"
+elif [[ "${1:-}" == --tenant ]]; then
+  if [[ -z "${2:-}" ]]; then
+    echo "missing value for --tenant" >&2
+    exit 1
+  fi
+  Tenant="$2"
+fi
+
 PinFile="$DesktopRoot/upstream-pin.txt"
 if [[ ! -f "$PinFile" ]]; then
   echo "missing $PinFile" >&2
@@ -57,6 +70,32 @@ if [[ "$node_ok" -ne 1 ]]; then
   exit 1
 fi
 echo "node $(node -v)"
+
+# Bake the tenant before shell sync. DMG and zip names are
+# zr-dsh-<tenant>-${version}-... Unsigned macOS keeps DSH_DESKTOP_APP_ID from
+# apply-tenant (see desktop-package-environment.mjs) so tenants do not share
+# one Electron bundle id / userData.
+apply_script="$DesktopRoot/shell/apps/desktop/scripts/apply-tenant.mjs"
+if [[ -n "$Tenant" ]]; then
+  apply_out="$(node "$apply_script" --tenant "$Tenant")"
+else
+  apply_out="$(node "$apply_script")"
+fi
+while IFS= read -r line || [[ -n "${line:-}" ]]; do
+  case "$line" in
+    DSH_DESKTOP_TENANT=*|DSH_DESKTOP_APP_ID=*|DSH_DESKTOP_PRODUCT_NAME=*|ZR_DSH_MARKET_BASE=*|ZR_MOM_UPDATE_FEED_BASE=*)
+      export "$line"
+      ;;
+  esac
+done <<< "$apply_out"
+for key in DSH_DESKTOP_TENANT DSH_DESKTOP_APP_ID DSH_DESKTOP_PRODUCT_NAME ZR_DSH_MARKET_BASE ZR_MOM_UPDATE_FEED_BASE; do
+  if [[ -z "${!key:-}" ]]; then
+    echo "apply-tenant did not print $key" >&2
+    exit 1
+  fi
+done
+echo "tenant: $DSH_DESKTOP_TENANT"
+echo "product: $DSH_DESKTOP_PRODUCT_NAME"
 
 node "$RepoRoot/scripts/check-skill-sync.mjs"
 
@@ -114,6 +153,10 @@ esac
 
 python3 "$DesktopRoot/prefetch-macos-runtime.py" "$BuildRoot" "$artifact_target"
 
+# Installer PNGs land in the product shell. The package command syncs that
+# shell again, so the build tree picks up this tenant's title.
+node "$DesktopRoot/shell/apps/desktop/scripts/render-installer-brand.mjs"
+
 # 未签名 macOS 构建只认 --build-version 参数；环境变量会被打包进程回退成产品版本。
 # macOS 自带 bash 3.2：空数组 "${arr[@]}" 在 set -u 下会报 unbound variable，所以按条件分开调用。
 (
@@ -126,19 +169,26 @@ python3 "$DesktopRoot/prefetch-macos-runtime.py" "$BuildRoot" "$artifact_target"
 )
 
 artifact_dir="$BuildRoot/apps/desktop/.desktop-build/targets/${artifact_target}/unsigned-artifacts"
-dmg="$(find "$artifact_dir" -maxdepth 1 -type f -name 'zr-dsh-*-unsigned.dmg' | sort | tail -n 1)"
+tenant_id="$(printf '%s' "${DSH_DESKTOP_TENANT}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+dmg="$(find "$artifact_dir" -maxdepth 1 -type f -name "zr-dsh-${tenant_id}-*-${artifact_target}-unsigned.dmg" | sort | tail -n 1)"
 if [[ -z "$dmg" ]]; then
-  echo "unsigned DMG was not produced in $artifact_dir" >&2
+  echo "unsigned DMG was not produced in $artifact_dir for tenant $tenant_id" >&2
   exit 1
 fi
 
 # The DMG is for manual installs; the ZIP is what the in-app updater downloads.
 # Derive the published version from the artifact name so the feed can never claim
-# a version the installer does not carry.
+# a version the installer does not carry. Tenant stays outside the version.
 dmg_base="$(basename "$dmg" .dmg)"
-version="${dmg_base#zr-dsh-}"
-version="${version%-${artifact_target}-unsigned}"
-if [[ "zr-dsh-${version}-${artifact_target}-unsigned" != "$dmg_base" ]]; then
+prefix="zr-dsh-${tenant_id}-"
+suffix="-${artifact_target}-unsigned"
+if [[ "$dmg_base" != "${prefix}"*"${suffix}" ]]; then
+  echo "cannot derive version from $dmg_base" >&2
+  exit 1
+fi
+version="${dmg_base#"$prefix"}"
+version="${version%"$suffix"}"
+if [[ -z "$version" || "zr-dsh-${tenant_id}-${version}-${artifact_target}-unsigned" != "$dmg_base" ]]; then
   echo "cannot derive version from $dmg_base" >&2
   exit 1
 fi
@@ -163,3 +213,9 @@ node "$DesktopRoot/update-feed.mjs" \
   --version "$version" \
   --artifact "$zip" \
   --out "$RepoRoot/dist"
+
+# Leave the product shell on the default jxzr bake so CI and later edits do not
+# inherit a one-off package tenant. The just-built installer already embeds its tenant.
+node "$apply_script" --tenant jxzr >/dev/null
+node "$DesktopRoot/shell/apps/desktop/scripts/apply-product-overlay.mjs"
+echo "restored default tenant bake: jxzr"

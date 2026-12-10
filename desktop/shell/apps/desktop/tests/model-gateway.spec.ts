@@ -166,7 +166,7 @@ it('keeps an explicit ZR_MODEL_GATEWAY_URL even when the default alternate exist
 
 it('retries login on the alternate company port after a transport failure', async () => {
   const calls: string[] = []
-  const fetchImpl: GatewayFetch = async (url, init) => {
+  const fetchImpl: GatewayFetch = async (url) => {
     calls.push(url)
     if (url.includes(':19772/')) throw new Error('connect timeout')
     return {

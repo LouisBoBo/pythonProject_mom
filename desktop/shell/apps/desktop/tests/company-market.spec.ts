@@ -63,11 +63,13 @@ describe('company market profile heal', () => {
     const before = [
       'tarball: https://175.178.238.31:8443/dsh-plugins/npm/@zhongruan/dsh-esc/-/dsh-esc-0.1.62.tgz',
       'tarball: http://175.178.238.31/dsh-plugins/npm/@zhongruan/dsh-knowledge/-/dsh-knowledge-1.0.41.tgz',
+      'tarball: https://175.178.238.31:8443/dsh-plugins-jxdt/npm/@zhongruan/dsh-esc/-/dsh-esc-0.1.62.tgz',
       'tarball: https://registry.npmmirror.com/@deepseek-ai/cordis/-/cordis-4.1.0.tgz',
     ].join('\n')
     const after = rewriteCompanyLockTarballs(before)
     expect(after).toContain('tarball: http://127.0.0.1:13090/npm/@zhongruan/dsh-esc/-/dsh-esc-0.1.62.tgz')
     expect(after).toContain('tarball: http://127.0.0.1:13090/npm/@zhongruan/dsh-knowledge/-/dsh-knowledge-1.0.41.tgz')
+    expect(after).not.toContain('dsh-plugins-jxdt/npm/')
     expect(after).toContain('tarball: https://registry.npmmirror.com/@deepseek-ai/cordis/-/cordis-4.1.0.tgz')
     expect(rewriteCompanyLockTarballs(after)).toBe(after)
   })

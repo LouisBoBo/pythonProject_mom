@@ -22,6 +22,7 @@ it('serves the Web entry and assets without starting or contacting a Host', asyn
   const html = await response.text()
   expect(html.indexOf('Promise.withResolvers()')).toBeLessThan(html.indexOf('assets/entry.js'))
   expect(html.indexOf('正在启动…')).toBeLessThan(html.indexOf('assets/entry.js'))
+  expect(html).toContain('江西中软工作助手')
   expect(html).toContain('media="print" onload="this.media=\'all\'"')
   expect(await (await serveWebDocument(new Request('dsh-app://app/assets/entry.js'), root)).text()).toContain('entryLoaded')
   expect(fetch).not.toHaveBeenCalled()

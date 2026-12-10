@@ -1,7 +1,8 @@
 /** Local login card. DeepSeek account and API-key forms are not shown here. */
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { DEFAULT_ENTERPRISE_KEY, LOGIN_ENTERPRISES } from '../login-enterprises.ts'
+import { DEFAULT_ENTERPRISE_KEY } from '../login-enterprises.ts'
+import { activeTenant } from '../tenants/active.ts'
 import type { WelcomeApi, WelcomeCaptcha } from '../welcome-api.ts'
 
 /**
@@ -13,8 +14,6 @@ import type { WelcomeApi, WelcomeCaptcha } from '../welcome-api.ts'
 export function Welcome({ api }: { api: WelcomeApi }) {
   const { messages: m } = api
   const [initialized, setInitialized] = useState<boolean | null>(null)
-  const [enterpriseKey, setEnterpriseKey] = useState(DEFAULT_ENTERPRISE_KEY)
-  const [enterpriseOpen, setEnterpriseOpen] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [captcha, setCaptcha] = useState<WelcomeCaptcha | undefined>(undefined)
@@ -23,7 +22,6 @@ export function Welcome({ api }: { api: WelcomeApi }) {
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const mounted = useRef(true)
-  const selected = LOGIN_ENTERPRISES.find(item => item.key === enterpriseKey) ?? LOGIN_ENTERPRISES[1]
 
   useEffect(() => {
     mounted.current = true
@@ -70,7 +68,7 @@ export function Welcome({ api }: { api: WelcomeApi }) {
       const result = await api.submitLogin({
         username,
         password,
-        enterpriseKey,
+        enterpriseKey: DEFAULT_ENTERPRISE_KEY,
         ...captcha === undefined ? {} : { captchaId: captcha.captchaId, captchaCode },
       })
       if (!mounted.current) return
@@ -100,7 +98,7 @@ export function Welcome({ api }: { api: WelcomeApi }) {
     <form className="wb-login-card" onSubmit={(event) => { void submit(event) }}>
       <div className="wb-login-brand">
         <div className="brand-icon" aria-hidden="true">
-          <img src="assets/login-logo.svg" alt="" />
+          <img src={activeTenant.loginLogo} alt="" />
         </div>
         <h1>{m.welcomeTitle}</h1>
         <p>{`你的工作搭档 · 登录 ${m.welcomeTitle}`}</p>
@@ -109,19 +107,8 @@ export function Welcome({ api }: { api: WelcomeApi }) {
         {enrolling ? <p className="hint">尚未初始化，请设置管理员账号和密码</p> : null}
         <div className="field">
           <span>企业编码</span>
-          <div className={`ent-select${enterpriseOpen ? ' open' : ''}`}>
-            <button type="button" className="ent-trigger" aria-expanded={enterpriseOpen} disabled={busy}
-              onClick={() => { setEnterpriseOpen(open => !open) }}>
-              <span>{selected?.label}</span>
-            </button>
-            <ul className="ent-menu" role="listbox" hidden={!enterpriseOpen}>
-              {LOGIN_ENTERPRISES.map(item => <li key={item.key} role="option" className={`ent-option${item.key === enterpriseKey ? ' active' : ''}`}
-                onMouseDown={(event) => {
-                  event.preventDefault()
-                  setEnterpriseKey(item.key)
-                  setEnterpriseOpen(false)
-                }}>{item.label}</li>)}
-            </ul>
+          <div className="ent-select">
+            <div className="ent-trigger" aria-readonly="true">{activeTenant.shortName}</div>
           </div>
         </div>
         <label className="field">

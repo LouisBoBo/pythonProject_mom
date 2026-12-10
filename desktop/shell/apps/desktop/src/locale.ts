@@ -1,5 +1,7 @@
 /** Typed English and Chinese copy owned by the Electron shell. */
 
+import { activeTenant } from './tenants/active.ts'
+
 export const en = {
   cliCommandMenu: 'Manage dsh Command…',
   cliCommandTitle: 'Manage dsh Command',
@@ -66,10 +68,10 @@ export const en = {
   restartApplication: 'Restart',
   recoveryOperationFailed: 'The recovery operation failed',
   disableThirdPartyPlugins: 'Disable third-party plugins, back up profile patch, and restart',
-  welcomeTitle: '江西中软工作助手',
-  welcomeBrand: '江西中软工作助手',
+  welcomeTitle: activeTenant.title,
+  welcomeBrand: activeTenant.title,
   welcomeTaglineBefore: 'Welcome to ',
-  welcomeTaglineBrand: '江西中软工作助手',
+  welcomeTaglineBrand: activeTenant.title,
   welcomeTaglineAfter: '',
   welcomeDescription: 'Build potential. Explore intelligence.',
   welcomeAuthStarting: 'Opening sign in…',
@@ -238,10 +240,10 @@ export const zh = {
   restartApplication: '重启',
   recoveryOperationFailed: '恢复操作失败',
   disableThirdPartyPlugins: '禁用第三方插件、备份 profile patch 并重启',
-  welcomeTitle: '江西中软工作助手',
-  welcomeBrand: '江西中软工作助手',
+  welcomeTitle: activeTenant.title,
+  welcomeBrand: activeTenant.title,
   welcomeTaglineBefore: '欢迎使用 ',
-  welcomeTaglineBrand: '江西中软工作助手',
+  welcomeTaglineBrand: activeTenant.title,
   welcomeTaglineAfter: '',
   welcomeDescription: '组装无限可能，共探智能上限',
   welcomeAuthStarting: '正在打开登录…',

@@ -1,34 +1,30 @@
-/** Enterprise choices shown on the local login card. Keys are display-only. */
+/** Enterprise shown on the local login card. One package, one company. */
+import { activeTenant } from './tenants/active.ts'
 
 export const LOGIN_ENTERPRISES = [
-  { key: 'jsry', label: '江苏软云' },
-  { key: 'jxzr', label: '江西中软' },
-  { key: 'qhzr', label: '前海中软' },
+  { key: activeTenant.enterpriseKey, label: activeTenant.shortName },
 ] as const
 
-export type LoginEnterpriseKey = (typeof LOGIN_ENTERPRISES)[number]['key']
+export type LoginEnterpriseKey = typeof activeTenant.enterpriseKey
 
-export const DEFAULT_ENTERPRISE_KEY: LoginEnterpriseKey = 'jxzr'
+export const DEFAULT_ENTERPRISE_KEY: LoginEnterpriseKey = activeTenant.enterpriseKey
 
 /**
- * Built-in enterprise CID (decimal) each card key signs in as.
+ * Built-in enterprise CID (decimal) the active tenant signs in as.
  * Empty means the server value has not been baked into the build yet.
- * Runtime overrides: `ZR_ENTERPRISE_CID_JSRY` / `_JXZR` / `_QHZR`.
+ * Runtime override: `ZR_ENTERPRISE_CID_<KEY>`.
  */
 const ENTERPRISE_CIDS: Readonly<Record<LoginEnterpriseKey, string>> = {
-  jsry: '',
-  jxzr: '',
-  qhzr: '',
+  [activeTenant.enterpriseKey]: activeTenant.enterpriseCid,
 }
 
 const ENTERPRISE_CID_ENV: Readonly<Record<LoginEnterpriseKey, string>> = {
-  jsry: 'ZR_ENTERPRISE_CID_JSRY',
-  jxzr: 'ZR_ENTERPRISE_CID_JXZR',
-  qhzr: 'ZR_ENTERPRISE_CID_QHZR',
+  [activeTenant.enterpriseKey]: `ZR_ENTERPRISE_CID_${activeTenant.enterpriseKey.toUpperCase()}`,
 }
 
 export function normalizeEnterpriseKey(key: string): LoginEnterpriseKey {
-  return LOGIN_ENTERPRISES.some(item => item.key === key) ? key as LoginEnterpriseKey : DEFAULT_ENTERPRISE_KEY
+  if (key === activeTenant.enterpriseKey) return activeTenant.enterpriseKey
+  return DEFAULT_ENTERPRISE_KEY
 }
 
 /**
@@ -50,6 +46,7 @@ type EnterpriseEnv = { readonly [key: string]: string | undefined }
 /**
  * Resolve the enterprise CID for a login-card key.
  * Environment overrides win so ops can stamp CIDs without a rebuild.
+ * Unknown keys normalize to the active tenant before lookup.
  * @param key - card enterprise key.
  * @param env - process environment.
  * @returns the decimal CID, or empty while unmapped.

@@ -29,7 +29,7 @@ import { childPath } from './face.ts'
 import type { FilesInjected } from './face.ts'
 import { ManageBar, ManageMenu } from './manage.tsx'
 import type { ManageDraft } from './manage.tsx'
-import { workspaceEntryCode, workspaceEntryName, workspaceFileManager } from './manage.ts'
+import { workspaceEntryCode, workspaceEntryName, workspaceFileManager } from './manage-bridge.ts'
 import { beginWorkspaceFileMentionDrag, insertWorkspaceFileMention, workspaceFileMention } from './mention.ts'
 import type { WorkspaceFileMention } from './mention.ts'
 import type {} from './locales.ts'
@@ -318,42 +318,45 @@ export function FilesBody({
     // Every row is under the tree's root, so its address is session-relative.
     onOpen: (path) => { tabActions.openResource(fileAddressFor(sessionId, state.root, path)) },
     t,
-    manage: manager === undefined ? undefined : {
-      menuPath,
-      deleteArmed,
-      toggleMenu: (path) => {
-        setMenuPath(current => current === path ? undefined : path)
-        setDeleteArmed(false)
-      },
-      closeMenu: () => {
-        setMenuPath(undefined)
-        setDeleteArmed(false)
-      },
-      createHere: (parent) => {
-        setCreateParent(parent)
-        setRenameTarget(undefined)
-        setMenuPath(undefined)
-        setDeleteArmed(false)
-        setManageError(undefined)
-        setIntentKey(value => value + 1)
-      },
-      beginRename: (path, name) => {
-        setRenameTarget({ path, from: name })
-        setDraftName(name)
-        setMenuPath(undefined)
-        setDeleteArmed(false)
-        setManageError(undefined)
-        setIntentKey(value => value + 1)
-      },
-      remove: (path) => {
-        if (menuPath !== path || !deleteArmed) {
-          setMenuPath(path)
-          setDeleteArmed(true)
-          return
-        }
-        setMenuPath(undefined)
-        setDeleteArmed(false)
-        commit(() => manager.remove({ sessionId, workspaceRoot: state.root, path }))
+    // exactOptionalPropertyTypes: omit `manage` when the desktop bridge is absent.
+    ...manager === undefined ? {} : {
+      manage: {
+        menuPath,
+        deleteArmed,
+        toggleMenu: (path: string) => {
+          setMenuPath(current => current === path ? undefined : path)
+          setDeleteArmed(false)
+        },
+        closeMenu: () => {
+          setMenuPath(undefined)
+          setDeleteArmed(false)
+        },
+        createHere: (parent: string) => {
+          setCreateParent(parent)
+          setRenameTarget(undefined)
+          setMenuPath(undefined)
+          setDeleteArmed(false)
+          setManageError(undefined)
+          setIntentKey(value => value + 1)
+        },
+        beginRename: (path: string, name: string) => {
+          setRenameTarget({ path, from: name })
+          setDraftName(name)
+          setMenuPath(undefined)
+          setDeleteArmed(false)
+          setManageError(undefined)
+          setIntentKey(value => value + 1)
+        },
+        remove: (path: string) => {
+          if (menuPath !== path || !deleteArmed) {
+            setMenuPath(path)
+            setDeleteArmed(true)
+            return
+          }
+          setMenuPath(undefined)
+          setDeleteArmed(false)
+          commit(() => manager.remove({ sessionId, workspaceRoot: state.root, path }))
+        },
       },
     },
   }

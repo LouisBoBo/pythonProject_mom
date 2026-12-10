@@ -7,7 +7,9 @@
  * installers can never be mistaken for one another.
  */
 
-/** Production feed directory; operations may override it for testing. */
+import { activeTenant } from './tenants/active.ts'
+
+/** Production feed directory; operations may override it for testing. The baked tenant feed matches this URL today. */
 export const DEFAULT_MOM_UPDATE_FEED_BASE = 'https://175.178.238.31:8443/dsh-mom-desktop/'
 
 /** Preferred override used by packaging and diagnostics. */
@@ -48,7 +50,8 @@ interface ParsedVersion {
  * @returns normalized root with a trailing slash, or undefined when disabled/invalid.
  */
 export function momUpdateFeedBase(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const raw = String(env[MOM_UPDATE_FEED_BASE_ENV] ?? env[LEGACY_FEED_BASE_ENV] ?? DEFAULT_MOM_UPDATE_FEED_BASE).trim()
+  const baked = activeTenant.updateFeedBase.trim() || DEFAULT_MOM_UPDATE_FEED_BASE
+  const raw = String(env[MOM_UPDATE_FEED_BASE_ENV] ?? env[LEGACY_FEED_BASE_ENV] ?? baked).trim()
   if (raw === '') return undefined
   try {
     const url = new URL(raw.endsWith('/') ? raw : `${raw}/`)

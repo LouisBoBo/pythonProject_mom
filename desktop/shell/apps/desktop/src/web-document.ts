@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import type { Cookie } from 'electron'
+import { activeTenant } from './tenants/active.ts'
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -11,7 +12,7 @@ const MIME: Readonly<Record<string, string>> = {
 const BOOT = '<script>globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()</script>'
 /** Painted with the first HTML frame, before the client bundle or its stylesheets. */
 const STARTUP_STYLE = '<style data-dsh-startup>html,body,#root{height:100%;margin:0}body{background:#f9fafb;color:#0f1115;font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}[data-dsh-boot]{height:100%;display:grid;place-items:center;background:#f9fafb}[data-dsh-boot-card]{display:flex;flex-direction:column;align-items:center;gap:16px}[data-dsh-boot-word]{font-size:16px;line-height:24px;font-weight:600}[data-dsh-boot-hint]{font-size:12px;line-height:18px;color:#81858c}@media (prefers-color-scheme:dark){body,[data-dsh-boot]{background:#1b1b1c;color:#f9fafb}[data-dsh-boot-hint]{color:#adb2b8}}</style>'
-const STARTUP_MARKUP = '<div data-dsh-boot=""><div data-dsh-boot-card><div data-dsh-boot-word>江西中软工作助手</div><div data-dsh-boot-hint>正在启动…</div></div></div>'
+const STARTUP_MARKUP = `<div data-dsh-boot=""><div data-dsh-boot-card><div data-dsh-boot-word>${activeTenant.title}</div><div data-dsh-boot-hint>正在启动…</div></div></div>`
 
 /**
  * Put the startup screen in the first HTML paint and stop stylesheets from delaying it.
@@ -22,7 +23,8 @@ export function paintStartupDocument(html: string): string {
   let next = html.includes('__DSH_BOOT_READY__') ? html : html.replace('<head>', '<head>' + BOOT)
   if (!next.includes('data-dsh-startup')) next = next.replace('<head>', '<head>' + STARTUP_STYLE)
   next = next.replace(/<link\b(?=[^>]*\brel=(["'])stylesheet\1)(?![^>]*\bmedia=)/gi, '<link media="print" onload="this.media=\'all\'"')
-  if (next.includes('data-dsh-boot')) return next
+  // The startup stylesheet names `[data-dsh-boot]`; only a painted element means the screen is already there.
+  if (next.includes('data-dsh-boot=""')) return next
   if (/<div id="root">\s*<\/div>/.test(next)) return next.replace(/<div id="root">\s*<\/div>/, `<div id="root">${STARTUP_MARKUP}</div>`)
   if (next.includes('<div id="root">')) return next.replace('<div id="root">', `<div id="root">${STARTUP_MARKUP}`)
   return next.replace('<body>', `<body>${STARTUP_MARKUP}`)

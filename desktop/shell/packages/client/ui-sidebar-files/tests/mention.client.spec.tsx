@@ -9,7 +9,6 @@ import {
   bindWorkspaceFileMention,
   deliverWorkspaceFileMention,
   dragCarriesWorkspaceFileMention,
-  insertWorkspaceFileMention,
   installWorkspaceFileMentionDrop,
   readWorkspaceFileMention,
   shellForMention,

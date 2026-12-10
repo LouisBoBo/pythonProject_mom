@@ -28,6 +28,22 @@ describe('BootPage', () => {
     expect(el.textContent).toContain('正在启动…')
   })
 
+  it('keeps a wordmark the shell already painted', () => {
+    const el = document.createElement('div')
+    el.innerHTML = '<div data-dsh-boot=""><div data-dsh-boot-word>深圳中软工作助手</div></div>'
+    document.body.append(el)
+    new BootPage(el)
+    expect(el.textContent).toContain('深圳中软工作助手')
+    expect(el.textContent).not.toContain('江西中软工作助手')
+  })
+
+  it('uses the wordmark argument when the shell painted none', () => {
+    const el = document.createElement('div')
+    document.body.append(el)
+    new BootPage(el, '江西鼎泰工作助手')
+    expect(el.textContent).toContain('江西鼎泰工作助手')
+  })
+
   it('keeps loading while entries are active or loading', () => {
     const { el, page } = mount()
     page.setTotal(2)

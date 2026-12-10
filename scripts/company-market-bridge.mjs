@@ -646,12 +646,16 @@ async function buildIndex() {
     })
   }
 
+  const titleZh = (process.env.ZR_DSH_MARKET_TITLE_ZH ?? '').trim() || '中软 DSH 插件市场'
+  const titleEn = (process.env.ZR_DSH_MARKET_TITLE_EN ?? '').trim() || 'Zhongruan DSH Plugins'
+  const descZh = (process.env.ZR_DSH_MARKET_DESC_ZH ?? '').trim() || '江西中软工作助手公司插件市场'
+  const descEn = (process.env.ZR_DSH_MARKET_DESC_EN ?? '').trim() || 'Company plugin market for 江西中软工作助手'
   return {
     format: 1,
-    title: { en: 'Zhongruan DSH Plugins', zh: '中软 DSH 插件市场' },
+    title: { en: titleEn, zh: titleZh },
     description: {
-      en: 'Company plugin market for 江西中软工作助手',
-      zh: '江西中软工作助手公司插件市场',
+      en: descEn,
+      zh: descZh,
     },
     metadata: { categories },
     plugins,

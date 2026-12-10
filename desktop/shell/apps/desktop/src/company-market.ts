@@ -3,6 +3,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { activeTenant } from './tenants/active.ts'
 
 /** Shipped bundle that adds the Plugins page Discover tab. */
 export const COMPANY_MARKET_BUNDLE = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
@@ -42,8 +43,8 @@ export function companyMarketScript(packaged: boolean, resourcesPath: string): s
  * Existing profile files are kept; the index URL is added once.
  * @param profileDir - Desktop profile directory.
  */
-/** Company tarball URLs baked into a lockfile before the registry moved off the TLS port. */
-const COMPANY_LOCK_TARBALL = /https?:\/\/175\.178\.238\.31(?::8443)?\/dsh-plugins\/npm\//g
+/** Company tarball URLs baked into a lockfile (legacy path or per-tenant market). */
+const COMPANY_LOCK_TARBALL = /https?:\/\/175\.178\.238\.31(?::8443)?\/dsh-plugins(?:-[a-z0-9]+)?\/npm\//g
 
 /**
  * Point lockfile tarballs at the local bridge.
@@ -275,6 +276,11 @@ export function startCompanyMarketBridge(
         return certPath ? { NODE_EXTRA_CA_CERTS: certPath } : {}
       })(),
       ...(out ? { ZR_DSH_MARKET_OUT: out } : {}),
+      ZR_DSH_MARKET_BASE: process.env.ZR_DSH_MARKET_BASE?.trim() || activeTenant.marketBase,
+      ZR_DSH_MARKET_TITLE_ZH: process.env.ZR_DSH_MARKET_TITLE_ZH?.trim() || `${activeTenant.shortName}插件市场`,
+      ZR_DSH_MARKET_TITLE_EN: process.env.ZR_DSH_MARKET_TITLE_EN?.trim() || `${activeTenant.id} DSH plugins`,
+      ZR_DSH_MARKET_DESC_ZH: process.env.ZR_DSH_MARKET_DESC_ZH?.trim() || `${activeTenant.title}公司插件市场`,
+      ZR_DSH_MARKET_DESC_EN: process.env.ZR_DSH_MARKET_DESC_EN?.trim() || `Company plugin market for ${activeTenant.title}`,
     },
     stdio: 'ignore',
     windowsHide: true,

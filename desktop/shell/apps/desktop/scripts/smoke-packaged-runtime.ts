@@ -8,7 +8,7 @@ import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
 import { resolveDesktopPackageTarget } from './package-target.ts'
 
 /** Keep in sync with `productName` in electron-builder-config.mjs. */
-const PRODUCT_NAME = '江西中软工作助手'
+const PRODUCT_NAME = process.env.DSH_DESKTOP_PRODUCT_NAME?.trim() || '江西中软工作助手'
 
 const paths = resolveDesktopTargetBuildPaths()
 const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: false }, 'skip-notarization': { type: 'boolean', default: false } }, allowPositionals: false })
