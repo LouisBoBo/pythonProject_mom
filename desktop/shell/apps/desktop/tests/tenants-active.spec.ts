@@ -83,3 +83,30 @@ it('writes szzr from --tenant and rewrites sidebar/hero brand strings', () => {
     expect(readFileSync(join(here, '../installer/strings.nsh'), 'utf8')).toContain('江西中软工作助手')
   }
 })
+
+it('bakes jxdt startup, installer, and login brand surfaces to 龙南鼎泰', () => {
+  const heroLocales = join(here, '../../../packages/client/ui-conversation/src/client/locales.ts')
+  const bootPage = join(here, '../../../packages/client/web/src/boot-page.ts')
+  const wordmark = join(here, '../../../packages/client/ui-primitives/src/BrandWordmark.tsx')
+  const welcomeBrand = join(here, '../renderer/assets/welcome-brand.svg')
+  const installerStrings = join(here, '../installer/strings.nsh')
+  try {
+    const selected = runApplyTenant(['--tenant', 'jxdt'])
+    expect(selected.status).toBe(0)
+    expect(selected.stdout).toContain('DSH_DESKTOP_PRODUCT_NAME=龙南鼎泰工作助手')
+    expect(readFileSync(generatedPath, 'utf8')).toContain("title: '龙南鼎泰工作助手'")
+    expect(readFileSync(generatedPath, 'utf8')).toContain("shortName: '龙南鼎泰'")
+    expect(readFileSync(bootPage, 'utf8')).toContain("wordmark = '龙南鼎泰工作助手'")
+    expect(readFileSync(wordmark, 'utf8')).toContain('龙南鼎泰工作助手')
+    expect(readFileSync(heroLocales, 'utf8')).toContain("'hero.headline': '龙南鼎泰 让制造更智能'")
+    expect(readFileSync(installerStrings, 'utf8')).toContain('龙南鼎泰工作助手')
+    expect(readFileSync(installerStrings, 'utf8')).not.toContain('江西鼎泰')
+    expect(readFileSync(welcomeBrand, 'utf8')).toContain('>龙南鼎泰工作助手</text>')
+    expect(readFileSync(welcomeBrand, 'utf8')).not.toContain('江西鼎泰')
+  } finally {
+    const restored = runApplyTenant(['--tenant', 'jxzr'])
+    expect(restored.status).toBe(0)
+    expect(readFileSync(generatedPath, 'utf8')).toContain("id: 'jxzr'")
+    expect(readFileSync(welcomeBrand, 'utf8')).toContain('>江西中软工作助手</text>')
+  }
+})

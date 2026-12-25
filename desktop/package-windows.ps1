@@ -153,6 +153,11 @@ if ($LASTEXITCODE -ne 0) { throw "update feed failed with exit $LASTEXITCODE" }
 # inherit a one-off package tenant. The just-built installer already embeds its tenant.
 $restored = Invoke-NodeUtf8 -ArgumentList @($applyScript, '--tenant', 'jxzr')
 if ($restored.ExitCode -ne 0) { throw 'failed to restore default tenant bake jxzr after packaging' }
+# apply-tenant does not redraw installer PNGs; leaving the packaged tenant's
+# sidebar in the working tree would bake 龙南鼎泰 into the next jxzr installer.
+$env:DSH_DESKTOP_TENANT = 'jxzr'
+& node $brandScript
+if ($LASTEXITCODE -ne 0) { throw 'failed to restore jxzr installer brand images' }
 & powershell -NoProfile -File (Join-Path $DesktopRoot 'shell-sync.ps1') -Mode apply
 if ($LASTEXITCODE -ne 0) { throw "shell-sync apply after restore failed with exit $LASTEXITCODE" }
 Write-Output 'restored default tenant bake: jxzr'

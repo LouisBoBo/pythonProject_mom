@@ -46,6 +46,9 @@ apps/web/tests/settings-chrome.e2e.ts
 packages/api/gateway/src/index.ts
 packages/client/ui-conversation/src/client/locales.ts
 packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
+packages/client/ui-chat/src/client/chat/MessageItem.tsx
+packages/client/ui-chat/src/client/locale.ts
+packages/client/ui-chat/tests/chat-view.client.spec.tsx
 packages/client/ui-layout/src/client/index.ts
 packages/client/ui-plugin-manager/src/client/manager-store.ts
 packages/client/ui-plugin-market/src/client/DiscoverSection.tsx
@@ -78,6 +81,8 @@ packages/boot/plugin-manager/src/operations.ts
 packages/boot/plugin-manager/tests/activation-reload.spec.ts
 packages/boot/plugin-manager/tests/company-force-remove.spec.ts
 apps/desktop/src/local-login.ts
+apps/desktop/src/mes-login.ts
+apps/desktop/tests/mes-login.spec.ts
 apps/desktop/src/login-enterprises.ts
 apps/desktop/src/gateway-session-token.ts
 apps/desktop/src/session-token-gate.ts

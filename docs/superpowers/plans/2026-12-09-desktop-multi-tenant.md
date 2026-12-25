@@ -25,7 +25,7 @@
 | 项 | 约定 |
 | --- | --- |
 | 环境变量 | `DSH_DESKTOP_TENANT`，取值 `szzr` \| `jxzr` \| `jxdt` |
-| 租户 | `szzr` 深圳中软；`jxzr` 江西中软；`jxdt` 江西鼎泰 |
+| 租户 | `szzr` 深圳中软；`jxzr` 江西中软；`jxdt` 龙南鼎泰 |
 | 旧键迁移 | 删除登录卡上的 `jsry`（江苏软云）、`qhzr`（前海中软）；不再作为可选企业 |
 | 一包一家 | 登录无企业下拉；企业编码固定为当前租户 |
 | 登录 API | 仍 `loginWithGateway`；有 CID 时 body 带 `Enterprise` |
@@ -40,7 +40,7 @@
 **`.env` 示例（写入 `.env.example`，真实值写 `.env`）：**
 
 ```env
-# szzr=深圳中软  jxzr=江西中软  jxdt=江西鼎泰；缺省=jxzr
+# szzr=深圳中软  jxzr=江西中软  jxdt=龙南鼎泰；缺省=jxzr
 DSH_DESKTOP_TENANT=jxzr
 ```
 
@@ -122,7 +122,7 @@ export interface TenantConfig {
 | --- | --- | --- | --- | --- |
 | `szzr` | 深圳中软工作助手 | `https://175.178.238.31:8443/dsh-plugins-szzr` | `com.zhongruan.dsh.szzr` | `szzr` |
 | `jxzr` | 江西中软工作助手 | `https://175.178.238.31:8443/dsh-plugins-jxzr` | `com.zhongruan.dsh.jxzr` | `jxzr` |
-| `jxdt` | 江西鼎泰工作助手 | `https://175.178.238.31:8443/dsh-plugins-jxdt` | `com.zhongruan.dsh.jxdt` | `jxdt` |
+| `jxdt` | 龙南鼎泰工作助手 | `https://175.178.238.31:8443/dsh-plugins-jxdt` | `com.zhongruan.dsh.jxdt` | `jxdt` |
 
 > 现网若仍只有 `…/dsh-plugins/`，江西包可暂指向旧地址；深圳 / 鼎泰必须等运维建好独立目录后再打正式包，否则会「皮是新的、市场还是江西的」。
 

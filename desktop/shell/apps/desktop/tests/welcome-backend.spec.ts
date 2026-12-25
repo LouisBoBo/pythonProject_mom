@@ -48,6 +48,20 @@ async function connectPinned(send: (input: string, init?: RequestInit) => Promis
 }
 
 describe('welcome backend credentials', () => {
+  /**
+   * jxdt（MES 登录）不传 credentialRef：模型 Key 必须落到官方 provider 自己的
+   * apiKeyEnv，绝不能写进 ZR_GATEWAY_TOKEN（那是公司网关令牌位）。
+   */
+  it('without a pinned ref, a model key lands on the provider reference, never the gateway token', async () => {
+    const { calls, send } = harness()
+    const backend = await connect(send)
+
+    expect(await backend.save('sk-personal')).toEqual({ ok: true })
+    const set = calls.filter(call => call.method === 'credentials/set')
+    expect(set).toEqual([{ method: 'credentials/set', args: { ref: 'DEEPSEEK_API_KEY', value: 'sk-personal' } }])
+    expect(set.some(call => call.args.ref === 'ZR_GATEWAY_TOKEN')).toBe(false)
+  })
+
   it('stores a login token under the reference the provider reads', async () => {
     const { calls, send } = harness()
     const backend = await connect(send)

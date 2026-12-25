@@ -40,8 +40,8 @@ describe('BootPage', () => {
   it('uses the wordmark argument when the shell painted none', () => {
     const el = document.createElement('div')
     document.body.append(el)
-    new BootPage(el, '江西鼎泰工作助手')
-    expect(el.textContent).toContain('江西鼎泰工作助手')
+    new BootPage(el, '龙南鼎泰工作助手')
+    expect(el.textContent).toContain('龙南鼎泰工作助手')
   })
 
   it('keeps loading while entries are active or loading', () => {

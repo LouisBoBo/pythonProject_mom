@@ -217,5 +217,7 @@ node "$DesktopRoot/update-feed.mjs" \
 # Leave the product shell on the default jxzr bake so CI and later edits do not
 # inherit a one-off package tenant. The just-built installer already embeds its tenant.
 node "$apply_script" --tenant jxzr >/dev/null
+# apply-tenant does not redraw installer PNGs; restore the default jxzr sidebar.
+DSH_DESKTOP_TENANT=jxzr node "$DesktopRoot/shell/apps/desktop/scripts/render-installer-brand.mjs"
 node "$DesktopRoot/shell/apps/desktop/scripts/apply-product-overlay.mjs"
 echo "restored default tenant bake: jxzr"

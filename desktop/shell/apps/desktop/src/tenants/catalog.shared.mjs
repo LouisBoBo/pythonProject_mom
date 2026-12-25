@@ -46,8 +46,8 @@ export const TENANTS = {
   },
   jxdt: {
     id: 'jxdt',
-    title: '江西鼎泰工作助手',
-    shortName: '江西鼎泰',
+    title: '龙南鼎泰工作助手',
+    shortName: '龙南鼎泰',
     enterpriseKey: 'jxdt',
     enterpriseCid: '',
     marketBase: JXDT_MARKET_BASE,

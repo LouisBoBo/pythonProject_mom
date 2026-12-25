@@ -57,6 +57,29 @@ export function parseUnsignedMacDiskImageName(fileName, artifactTarget) {
 }
 
 /**
+ * npm `name` baked into the Windows package. Chinese `productName` fails
+ * electron-builder's ASCII install-dir check, so NSIS falls back to this name
+ * under `%LOCALAPPDATA%\Programs\`. Tenants must not share one name or the
+ * second install wipes the first. `jxzr` keeps the historical package name.
+ * @param {string} tenantId
+ * @returns {string}
+ */
+export function desktopNpmPackageName(tenantId) {
+  if (tenantId === 'jxzr') return '@deepseek-ai/dsh-desktop'
+  if (tenantId === 'szzr' || tenantId === 'jxdt') return `@deepseek-ai/dsh-desktop-${tenantId}`
+  throw new Error(`unknown packaging tenant id "${tenantId}"`)
+}
+
+/**
+ * Directory name under `%LOCALAPPDATA%\Programs` for a Chinese-branded build
+ * (sanitized npm name; `/` removed from the scope).
+ * @param {string} tenantId
+ */
+export function windowsProgramsDirName(tenantId) {
+  return desktopNpmPackageName(tenantId).replace(/\//gu, '')
+}
+
+/**
  * SSH publish directory for one tenant. `jxzr` keeps the legacy path.
  * Explicit overrides always win.
  * @param {string | undefined} tenantId

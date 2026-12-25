@@ -33,7 +33,11 @@ import {
   verifyMacOSAppUpdateConfig,
   writeMacOSAppUpdateConfig,
 } from './macos-app-update-config.mjs'
-import { desktopArtifactNameTemplate, resolvePackagingTenantId } from './desktop-artifact-name.mjs'
+import {
+  desktopArtifactNameTemplate,
+  desktopNpmPackageName,
+  resolvePackagingTenantId,
+} from './desktop-artifact-name.mjs'
 
 /** Company market bridge shipped beside the app, when this checkout is linked to the product repo. */
 function companyMarketBridge() {
@@ -114,10 +118,17 @@ export function createElectronBuilderConfig(
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
   if (update?.channel === 'latest' && buildVersion.includes('-')) throw new Error('desktop package: latest requires a stable version')
   const packaged = resolveDesktopBuildCommit(env)
+  const packagingTenantId = resolvePackagingTenantId(env)
   return {
     appId,
     protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
     extraMetadata: {
+      // Isolate `%LOCALAPPDATA%\Programs\<name>` per tenant (Chinese productName
+      // cannot be the install dir; electron-builder falls back to package name).
+      // Electron also derives userData from this name, so tenants no longer share
+      // login/session files under `@deepseek-ai/dsh-desktop`. jxzr keeps the
+      // historical name and therefore the historical userData folder.
+      name: desktopNpmPackageName(packagingTenantId),
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? 'nightly',
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
@@ -127,7 +138,7 @@ export function createElectronBuilderConfig(
     productName: env.DSH_DESKTOP_PRODUCT_NAME?.trim() || '江西中软工作助手',
     // Tenant id sits before the version so packages and feeds cannot cross tenants.
     // Unsigned builds also carry their own suffix so a shared file can never pass for a release artifact.
-    artifactName: desktopArtifactNameTemplate(resolvePackagingTenantId(env), output.suffix),
+    artifactName: desktopArtifactNameTemplate(packagingTenantId, output.suffix),
     directories: { output: output.directory },
     asar: true,
     electronDist: buildPaths.electron,

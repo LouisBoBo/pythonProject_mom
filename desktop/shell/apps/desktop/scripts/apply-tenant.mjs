@@ -181,8 +181,15 @@ function renderActive(tenant) {
  */
 function applyBrandStrings(tenant) {
   const heroZh = `${tenant.shortName} 让制造更智能`
-  const titles = Object.values(TENANTS).map(row => row.title)
-  const shortNames = Object.values(TENANTS).map(row => row.shortName)
+  // Include retired display names so older baked brand files still rewrite.
+  const titles = [
+    ...Object.values(TENANTS).map(row => row.title),
+    '江西鼎泰工作助手',
+  ]
+  const shortNames = [
+    ...Object.values(TENANTS).map(row => row.shortName),
+    '江西鼎泰',
+  ]
 
   /** @param {string} relative */
   const shellFile = relative => join(shellRoot, relative)
@@ -271,6 +278,19 @@ function applyBrandStrings(tenant) {
       return next
     },
     text => text.includes(tenant.title),
+  )
+
+  // Login/startup wordmark asset (kept in sync even if unused by some builds).
+  patch(
+    shellFile('apps/desktop/renderer/assets/welcome-brand.svg'),
+    text => {
+      let next = text
+      for (const title of titles) {
+        next = next.replaceAll(`>${title}</text>`, `>${tenant.title}</text>`)
+      }
+      return next
+    },
+    text => text.includes(`>${tenant.title}</text>`),
   )
 }
 

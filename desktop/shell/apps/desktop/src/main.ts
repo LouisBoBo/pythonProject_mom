@@ -65,6 +65,8 @@ import { clearLocalSession, localLoginDirectory, loginInitialized, readValidSess
 import { resolveGatewayConfig, applyProjectGatewayDesktopEnv, ensureGatewayProfile, clearGatewayProfile, loginWithGateway, logoutWithGateway, fetchGatewayModels, fetchGatewayCaptcha, readGatewayModelsCache, writeGatewayModelsCache, softValidateStoredGatewayToken, readProjectPersonalModelApiKey, usesPersonalModelKey, preferReachableGatewayConfig, GATEWAY_CREDENTIAL_REF, PERSONAL_MODEL_API_KEY_ENV } from './model-gateway.ts'
 import { clearGatewaySessionToken, readGatewaySessionToken, saveGatewaySessionToken } from './gateway-session-token.ts'
 import { decideRememberedSessionAdmit } from './session-token-gate.ts'
+import { loginWithMes, mesLoginConfig } from './mes-login.ts'
+import { activeTenant } from './tenants/active.ts'
 import { trustGatewayCa, writeGatewayCaFile } from './gateway-trust.ts'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
 import { DesktopUpdateJournal } from './update-journal.ts'
@@ -387,6 +389,18 @@ async function main(): Promise<void> {
   applyProjectGatewayDesktopEnv()
   let gateway = resolveGatewayConfig()
   if (gateway !== undefined) trustGatewayCa()
+  /**
+   * 本租户是否走自有 MES 登录。
+   *
+   * 只有 `MES_LOGIN_TENANTS` 里登记的租户（当前仅 jxdt）会拿到配置；
+   * jxzr / szzr 得到 undefined，后面所有分支继续走公司网关，行为与改动前一致。
+   *
+   * MES 登录只负责「能不能进桌面」，不产出模型凭证——jxdt 的模型在客户端设置里配置。
+   */
+  const mesLogin = mesLoginConfig(activeTenant.id)
+  if (mesLogin !== undefined) {
+    console.log(`desktop MES login: tenant=${activeTenant.id} origin=${mesLogin.baseUrl}`)
+  }
   const manager = new DesktopProjectManager(paths, resources)
   // Dock and Finder launches inherit only launchd's environment; every Host shares one login-shell read.
   const loginShellRead = new AbortController()
@@ -407,6 +421,12 @@ async function main(): Promise<void> {
     void loginShell.then((environment) => { probeEnvironment = environment })
     await Promise.resolve()
     hostEnvironment = probeEnvironment ?? process.env
+    // MES 登录的租户（jxdt）：模型在客户端设置里配置，桌面壳不写公司网关路由，
+    // 也不把 MES token 当模型凭证注入。
+    if (mesLogin !== undefined) {
+      clearGatewayProfile(paths.profile)
+      return
+    }
     // No gateway URL at all: strip leftover company route patch.
     if (gateway === undefined) {
       clearGatewayProfile(paths.profile)
@@ -683,7 +703,15 @@ async function main(): Promise<void> {
             commitShellSnapshot(snapshot)
           })
           .catch((error: unknown) => { console.error(error) })
-        welcomeBackend = await connectDesktopWelcome(ready.url, (input, init) => net.fetch(input, init), async () => (await session.defaultSession.cookies.get({ url: ready.url })).map(cookie => `${cookie.name}=${cookie.value}`).join('; '), gateway === undefined ? {} : { credentialRef: GATEWAY_CREDENTIAL_REF })
+        // MES 登录的租户（jxdt）没有公司网关凭证位：不能把模型 Key 存进
+        // ZR_GATEWAY_TOKEN（那是网关令牌引用，混用会让 Key 被当成网关 token 读取）。
+        // 不传 credentialRef，welcomeBackend 会按官方 provider 自己的 apiKeyEnv 定位。
+        welcomeBackend = await connectDesktopWelcome(
+          ready.url,
+          (input, init) => net.fetch(input, init),
+          async () => (await session.defaultSession.cookies.get({ url: ready.url })).map(cookie => `${cookie.name}=${cookie.value}`).join('; '),
+          mesLogin !== undefined ? {} : gateway === undefined ? {} : { credentialRef: GATEWAY_CREDENTIAL_REF },
+        )
         analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false)
         if (!reportedLaunch) { reportedLaunch = true; void track('desktop_app_launch', {}) }
         stopAccount?.()
@@ -871,6 +899,8 @@ async function main(): Promise<void> {
    * from the local file. A backend that cannot answer keeps the old behaviour.
    */
   const gatewayCredentialStored = async (): Promise<boolean> => {
+    // MES 登录的租户（jxdt）不写模型凭证，准入只看本地会话，不能等 hasApiKey。
+    if (mesLogin !== undefined) return true
     if (gateway === undefined || welcomeBackend === undefined) return true
     return welcomeBackend.read().then(state => state.hasApiKey).catch(() => true)
   }
@@ -1607,12 +1637,38 @@ async function main(): Promise<void> {
           await enterWorkspace()
           return { ok: true }
         },
-        loginGate: async () => ({ initialized: gateway !== undefined || loginInitialized(desktopLoginDirectory()) }),
+        loginGate: async () => ({
+          // MES 登录的账号由 MES 管理，卡片不再区分「首次建号」与「登录」。
+          initialized: mesLogin !== undefined || gateway !== undefined || loginInitialized(desktopLoginDirectory()),
+        }),
         fetchCaptcha: async () => {
+          // MES 登录接口无验证码；不给卡片返回验证码，避免出现永远无法通过的输入框。
+          if (mesLogin !== undefined) return undefined
           if (gateway === undefined) return undefined
           return fetchGatewayCaptcha(gateway)
         },
         submitLogin: async (input: WelcomeLoginInput) => {
+          // 自有 MES 登录的租户（jxdt）：只换 MES token 用于准入，不碰公司网关凭证。
+          if (mesLogin !== undefined) {
+            const mesOutcome = await loginWithMes(mesLogin, {
+              username: input.username,
+              password: input.password,
+            })
+            if (!mesOutcome.ok) {
+              return { ok: false, code: mesOutcome.code, detail: mesOutcome.detail }
+            }
+            recordGatewaySession(desktopLoginDirectory(), {
+              username: mesOutcome.username,
+              displayName: mesOutcome.displayName,
+              enterpriseKey: activeTenant.enterpriseKey,
+              expiresAt: mesOutcome.expiresAt,
+            })
+            // MES token 只用于本次会话准入，不写进网关令牌文件：
+            // 那个文件是「公司网关 token」的持久化位，混用会让登出/校验拿 MES token 去打网关。
+            gatewaySessionToken = mesOutcome.token
+            finishLogin()
+            return { ok: true }
+          }
           if (gateway === undefined) {
             const result = submitLocalLogin(desktopLoginDirectory(), input)
             if (!result.ok) return result
@@ -1745,10 +1801,12 @@ async function main(): Promise<void> {
     if (quitting) return
     const sessionToken = resolveGatewaySessionToken()
     clearRememberedGatewaySession()
-    if (gateway !== undefined && sessionToken !== undefined) {
+    // MES 登录的租户：MES token 与公司网关无关，不能拿它去登出公司网关。
+    if (mesLogin === undefined && gateway !== undefined && sessionToken !== undefined) {
       await logoutWithGateway(gateway, sessionToken).catch(() => false)
     }
-    if (gateway !== undefined) await welcomeBackend?.clear()
+    // MES 租户的模型 Key 由用户在设置里配置，不是登录凭证；登出不能 unset。
+    if (mesLogin === undefined && gateway !== undefined) await welcomeBackend?.clear()
     loginFinished = false
     pendingWelcomeNotice = 'session-expired'
     raiseAfterUpdate = false
@@ -1756,7 +1814,8 @@ async function main(): Promise<void> {
   }
   requestGatewayRelogin = () => {
     // Gate synchronously so concurrent chat/usage auth failures cannot stack welcome cards.
-    if (quitting || !enteredWorkspace || gateway === undefined) return
+    // MES 租户的模型不走公司网关；即便 Host 误报 gateway-auth-expired 也不该踢回 MES 登录。
+    if (quitting || !enteredWorkspace || mesLogin !== undefined || gateway === undefined) return
     enteredWorkspace = false
     console.warn('desktop gateway: API rejected the session token; returning to login')
     void forceReloginForExpiredToken().catch((error: unknown) => { console.error(error) })
@@ -1768,6 +1827,13 @@ async function main(): Promise<void> {
     // gateway on, ValidateToken runs before the workspace opens so a dead token
     // cannot wait until the first chat failure.
     if (localSessionActive() && await gatewayCredentialStored()) {
+      // MES 登录的租户（jxdt）：MES token 不能拿去问公司网关 ValidateToken，
+      // 准入只认本地会话的有效期（MES 的 TokenExpires 已写进 session）。
+      if (mesLogin !== undefined) {
+        enteredWorkspace = true
+        publishLocalUser()
+        return
+      }
       if (gateway !== undefined) {
         const probe = await softValidateStoredGatewayToken({
           config: gateway,
@@ -1800,7 +1866,7 @@ async function main(): Promise<void> {
       }
     }
     raiseAfterUpdate = false
-    if (gateway !== undefined && welcomeBackend !== undefined && typeof welcomeBackend.clear === 'function') {
+    if (mesLogin === undefined && gateway !== undefined && welcomeBackend !== undefined && typeof welcomeBackend.clear === 'function') {
       await welcomeBackend.clear()
     }
     await showWelcome()
@@ -1827,10 +1893,12 @@ async function main(): Promise<void> {
     clearLocalSession(desktopLoginDirectory())
     clearGatewaySessionToken(gatewayModelsDirectory)
     gatewaySessionToken = undefined
-    if (gateway !== undefined && sessionToken !== undefined) {
+    // MES 登录的租户：MES 没有公司网关的 UserLogout 语义，只清本地会话，
+    // 不拿 MES token 去调公司网关登出接口。
+    if (mesLogin === undefined && gateway !== undefined && sessionToken !== undefined) {
       await logoutWithGateway(gateway, sessionToken).catch(() => false)
     }
-    if (gateway !== undefined) await welcomeBackend?.clear()
+    if (mesLogin === undefined && gateway !== undefined) await welcomeBackend?.clear()
     enteredWorkspace = false
     publishLocalUser()
     raiseAfterUpdate = false

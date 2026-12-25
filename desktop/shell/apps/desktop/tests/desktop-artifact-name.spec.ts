@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest'
 import {
   desktopArtifactNameTemplate,
+  desktopNpmPackageName,
   parseUnsignedMacDiskImageName,
   parseUnsignedWindowsInstallerName,
   resolveMomUpdateRemoteDir,
   resolvePackagingTenantId,
+  windowsProgramsDirName,
 } from '../scripts/desktop-artifact-name.mjs'
 
 it('defaults blank DSH_DESKTOP_TENANT to jxzr and rejects unknown ids', () => {
@@ -52,4 +54,14 @@ it('keeps the legacy jxzr update remote and isolates szzr/jxdt', () => {
   expect(resolveMomUpdateRemoteDir('jxdt', undefined)).toBe('/www/wwwroot/dsh-mom-desktop-jxdt')
   expect(resolveMomUpdateRemoteDir('szzr', undefined)).toBe('/www/wwwroot/dsh-mom-desktop-szzr')
   expect(resolveMomUpdateRemoteDir('jxdt', '/custom/feed/')).toBe('/custom/feed')
+})
+
+it('isolates Windows Programs install folders; jxzr keeps the historical name', () => {
+  expect(desktopNpmPackageName('jxzr')).toBe('@deepseek-ai/dsh-desktop')
+  expect(desktopNpmPackageName('jxdt')).toBe('@deepseek-ai/dsh-desktop-jxdt')
+  expect(desktopNpmPackageName('szzr')).toBe('@deepseek-ai/dsh-desktop-szzr')
+  expect(windowsProgramsDirName('jxzr')).toBe('@deepseek-aidsh-desktop')
+  expect(windowsProgramsDirName('jxdt')).toBe('@deepseek-aidsh-desktop-jxdt')
+  expect(windowsProgramsDirName('szzr')).toBe('@deepseek-aidsh-desktop-szzr')
+  expect(windowsProgramsDirName('jxdt')).not.toBe(windowsProgramsDirName('jxzr'))
 })

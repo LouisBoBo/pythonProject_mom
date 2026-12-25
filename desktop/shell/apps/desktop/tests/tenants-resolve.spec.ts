@@ -31,8 +31,8 @@ it('resolves szzr and jxdt', () => {
   expect(resolveTenantId({ [TENANT_ENV_KEY]: 'JXDT' })).toBe('jxdt')
   expect(resolveTenant({ [TENANT_ENV_KEY]: 'jxdt' })).toMatchObject({
     id: 'jxdt',
-    title: '江西鼎泰工作助手',
-    shortName: '江西鼎泰',
+    title: '龙南鼎泰工作助手',
+    shortName: '龙南鼎泰',
     enterpriseKey: 'jxdt',
     appId: 'local.dsh.mom.desktop.jxdt',
     dataDirSegment: 'jxdt',
@@ -63,7 +63,7 @@ it('catalog keys are exactly szzr, jxzr, and jxdt', () => {
     shortName: '江西中软',
     appId: 'local.dsh.mom.desktop',
   })
-  expect(TENANTS.jxdt.shortName).toBe('江西鼎泰')
+  expect(TENANTS.jxdt.shortName).toBe('龙南鼎泰')
 })
 
 it('keeps the legacy jxzr data directory', () => {

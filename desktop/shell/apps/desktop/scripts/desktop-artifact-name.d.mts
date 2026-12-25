@@ -8,6 +8,10 @@ export function resolvePackagingTenantId(
 
 export function desktopArtifactNameTemplate(tenantId: string, suffix: string): string
 
+export function desktopNpmPackageName(tenantId: string): string
+
+export function windowsProgramsDirName(tenantId: string): string
+
 export function parseUnsignedWindowsInstallerName(
   fileName: string,
 ): { readonly tenantId: string, readonly version: string } | undefined
